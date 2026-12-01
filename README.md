@@ -2,6 +2,8 @@
 
 An interactive 3D laboratory for asking whether the minimum-speed three-point shot also maximizes clean-shot probability under illustrative release errors.
 
+[Open the public ArcLab laboratory](https://giodannolimin.github.io/arc-lab/)
+
 The scientific upgrade adds a live trajectory ensemble, fixed-aim probability landscapes, and an experimental rebound-inclusive comparison. See [the upgrade guide](SCIENTIFIC_UPGRADE.md) for review steps and executed validation or [the rebound methodology](REBOUND_EXPERIMENT.md) for statistical and solver details.
 
 ## Run locally
@@ -24,8 +26,8 @@ Interactive shots and the default consecutive replay rebound from rim, board, an
 - `src/science/rebounds.ts`: interactive 3D sphere rigid-body simulation, continuous impacts, spin, floor settling and rebound-inclusive single-shot scoring.
 - `src/science/physics.ts`: pure SI geometry, trajectories, collision certification, analytical optimum, independent RK4 integration.
 - `src/science/statistics.ts`: deterministic random generation, correlated normal errors, confidence intervals, bounded optimization and independent validation.
-- `src/science/experiment.worker.ts`: experiments off the main thread; progress and cancellation.
-- `src/components/Court.tsx`: Three.js / React Three Fiber rendering; evaluates the analytical trajectory each frame.
+- `src/science/experiment.worker.ts`, `reboundExperiment.worker.ts`, and `landscape.worker.ts`: headless experiments and map calculations with progress reporting and cancellation.
+- `src/components/Court.tsx`: Three.js / React Three Fiber rendering of analytical paths and sampled rigid-body trajectories.
 - `src/App.tsx`: experiment configuration, saved-result comparisons, sensitivity, JSON export, and educational explanations.
 
 The app implements the five phases described in `IMPLEMENTATION_PLAN.md`. The physics tests were established and passed before adding the statistics module. The browser worker and Node tests execute the same scientific code.
@@ -116,7 +118,7 @@ The local browser preview additionally exercises WebGL rendering, launch/camera 
 
 ## Phase 2 validation and Statistics Mode
 
-Open **Shot → Position** to choose a position, then **Errors** (or the top **Experiment** button) to configure release errors. Blue/orange reference paths are balanced representatives (up to 12 of each class), not a frequency sample. Reference lines stop at first solid contact; optional balls continue through physical rebounds. Sequence instead uses trials in their original order.
+Open **Advanced laboratory → Shot → Position** to choose a position, then **Errors** to configure release errors. The original blue/orange reference examples are balanced representatives (up to 12 of each class). The trajectory ensemble and sequence each use seeded draws without balancing by outcome. Reference lines stop at first solid contact. Physical replays continue through rebounds.
 
 Run `pnpm validate` to execute the Phase 2 gate and regenerate [the numerical validation report](VALIDATION_REPORT.md), `artifacts/phase2-validation.json`, and the actual seed-42 experiment `artifacts/phase3-seed-42.json`. The report includes absolute/relative errors, limitations, and manual QA steps. The internal vertical axis is y, equivalent to the requested z-up equations under axis renaming.
 
@@ -131,7 +133,7 @@ The simulator stays visible while you use the Shot, Sequence, Errors, Results, a
 
 ## Extended release controls and replay
 
-Open **Advanced controls → Shot** for the full controls and **Spin & collision physics**. Elevation uses the simulator's vertical launch plane: 0° is horizontal toward the hoop, 90° straight up, 180° horizontally away, 270° straight down, and 360° equivalent to 0°. Speeds 0–40 m/s are a sandbox range, not recommended human shooting speeds. Aim trajectory is disabled when a forward point-target shot is impossible or requires more than 40 m/s. The statistical search remains its documented 38–68° range.
+Open **Advanced laboratory → Shot** for the full controls and **Spin & collision physics**. Elevation uses the simulator's vertical launch plane: 0° is horizontal toward the hoop, 90° straight up, 180° horizontally away, 270° straight down, and 360° equivalent to 0°. Speeds 0–40 m/s are a sandbox range. Aim trajectory is disabled when a forward point-target shot is impossible or requires more than 40 m/s. The clean search uses a coarse 38–68° grid. The [rebound experiment](REBOUND_EXPERIMENT.md) documents its own grid and refinement.
 
 Spin is independent of center-of-mass launch speed: angular speed ω=2πf and equatorial surface speed is ωR. Backspin, topspin, sidespin, and custom axes are available. It affects contact friction and rendered orientation; no Magnus force or fingertip-release biomechanics is modeled. Try **Rim-assisted** or **Backboard-assisted** for reproducible zero-spin examples.
 

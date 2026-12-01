@@ -1,6 +1,6 @@
 # ArcLab scientific upgrade
 
-Review the local branch `arclab-scientific-upgrade`. Production uses the previously deployed build. No upgrades have been pushed or deployed.
+This guide covers ArcLab v1.1.0. See the [release notes](RELEASE_NOTES.md) and the [public laboratory](https://giodannolimin.github.io/arc-lab/).
 
 ## Run and review
 
