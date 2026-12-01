@@ -1,0 +1,433 @@
+/* Shared instruments sit beside the existing court and editorial controls. */
+.first-flight-readout {
+  position: absolute;
+  inset: auto 0 23px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 16px;
+  font-size: 0.72rem;
+  background: #1b2427;
+  color: #b7c3c2;
+  border-top: 1px solid #ffffff1a;
+}
+.first-flight-readout strong {
+  color: #f5e9d8;
+  font-weight: 600;
+}
+.studio-page:not(.presentation)
+  .stage:has(.first-flight-readout)
+  .stage-bottom {
+  bottom: 50px;
+  height: 60px;
+  padding-top: 8px;
+}
+.studio-page:not(.presentation) .stage:has(.first-flight-readout) .canvas-wrap {
+  bottom: 110px;
+}
+.stage:has(.first-flight-readout) .stage-hint {
+  bottom: 120px;
+}
+.studio-page:not(.presentation) .investigation-stage-2 .stage {
+  border-color: #56b4e96b;
+}
+.studio-page:not(.presentation) .investigation-stage-3 .stage {
+  border-color: #c4937066;
+}
+.investigation-stage-2 .tools-heading {
+  border-bottom-color: #26768b54;
+}
+.ensemble-panel {
+  margin-block: 12px;
+  padding-block: 12px;
+  border-top: 1px solid #c7beac;
+}
+.ensemble-toggle,
+.ensemble-source,
+.ensemble-fields label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #333c37;
+  font-size: 0.84rem;
+}
+.ensemble-source {
+  margin-block: 8px;
+  flex-wrap: wrap;
+}
+.ensemble-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.ensemble-fields label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.ensemble-fields select {
+  min-width: 0;
+  width: 100%;
+}
+.sample-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 9px 0;
+}
+.sample-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sample-key i {
+  width: 13px;
+  height: 0;
+  border-top: 2px solid #6e573c;
+}
+.sample-key span:nth-child(2) i {
+  border-color: #187c9a;
+}
+.sample-key span:nth-child(3) i {
+  border-style: dashed;
+  border-color: #a45823;
+}
+.sample-detail {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 8px 0;
+  font-size: 0.75rem;
+}
+.sample-detail dt {
+  color: #4f5a52;
+}
+.sample-detail dd {
+  margin: 1px 0;
+  font-weight: 700;
+}
+.crossing-detail {
+  margin-block: 10px;
+  border-top: 1px solid #c7beac;
+  padding-top: 8px;
+}
+.crossing-detail summary {
+  color: #384139;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.crossing-detail svg {
+  display: block;
+  width: min(100%, 240px);
+  margin: 4px auto;
+}
+.crossing-detail svg text {
+  font-size: 12px;
+  fill: #424d45;
+}
+.parameter-difference {
+  display: block;
+  margin: 3px 0;
+  color: #424b41;
+}
+.studio-panel .landscape-open {
+  margin: 5px 0 9px;
+}
+.landscape-view,
+.rebound-study {
+  background: #1d2528;
+  color: #f1eadb;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #8e81725c;
+  border-radius: 5px;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  color-scheme: dark;
+}
+.landscape-view .plot-heading,
+.rebound-study .plot-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  position: static;
+  height: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.plot-heading h2 {
+  font:
+    400 clamp(1.2rem, 3vw, 2rem)/1.1 Georgia,
+    serif;
+  margin: 0;
+  color: #fbefdc;
+}
+.plot-heading p,
+.landscape-view p,
+.rebound-study p {
+  color: #b9c7c6;
+  font-size: 0.82rem;
+  margin: 5px 0;
+}
+.plot-controls,
+.plot-selection,
+.plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.plot-controls {
+  padding: 8px 0;
+}
+.plot-controls label {
+  font-size: 0.8rem;
+}
+.plot-controls select {
+  background: #283437;
+  color: #ede4d4;
+  margin-left: 5px;
+  padding: 4px;
+  border: 1px solid #6f807d;
+}
+.landscape-view button,
+.rebound-study button {
+  padding: 6px 9px;
+  color: #f4e6d2;
+  background: #354143;
+  border: 1px solid #6e7975;
+  border-radius: 3px;
+  font-size: 0.8rem;
+}
+.plot-controls button {
+  background: #804831;
+}
+.landscape-chart {
+  width: 100%;
+  min-height: 165px;
+  height: clamp(158px, calc(100dvh - 435px), 455px);
+  display: block;
+  background: #1a2225;
+}
+.landscape-chart text {
+  fill: #d2dfdd;
+  font:
+    13px "DM Sans",
+    sans-serif;
+}
+.landscape-chart rect {
+  cursor: pointer;
+}
+.landscape-chart:focus-visible {
+  outline: 2px solid #fac492;
+  outline-offset: 2px;
+}
+.plot-scale {
+  display: inline-block;
+  background: linear-gradient(90deg, #1f282f, #75d9de);
+  height: 8px;
+  width: 55px;
+}
+.plot-legend {
+  font-size: 0.72rem;
+  color: #d9e4df;
+  padding-block: 4px;
+}
+.plot-selection {
+  padding: 8px 0;
+  border-block: 1px solid #ffffff20;
+  font-size: 0.82rem;
+}
+.plot-selection span {
+  color: #c6d6d1;
+}
+.plot-empty {
+  padding: 26px 0;
+}
+.rebound-strategies {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: 10px;
+  border-block: 1px solid #73817d7d;
+}
+.rebound-strategies article {
+  padding: 8px 10px;
+  min-width: 0;
+}
+.rebound-strategies article + article {
+  border-left: 1px solid #73817d7d;
+}
+.rebound-strategies h3 {
+  font:
+    400 1.1rem Georgia,
+    serif;
+  margin: 0;
+  color: #f4e5cc;
+}
+.rebound-strategies dl {
+  margin-block: 8px;
+  font-size: 0.81rem;
+}
+.rebound-strategies dt {
+  color: #c0cfcd;
+}
+.rebound-strategies dd {
+  margin: 2px 0 8px;
+  color: #f4e5cc;
+}
+.rebound-strategies dd strong {
+  color: #92d7e4;
+  font-size: 1.2rem;
+}
+.outcome-bar {
+  display: flex;
+  height: 10px;
+  background: #121a1e;
+  margin-block: 7px;
+}
+.outcome-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  font-size: 0.73rem;
+}
+.outcome-legend b {
+  font-weight: 600;
+}
+.rebound-stage-button {
+  margin-block: 8px;
+}
+.rebound-pair {
+  margin-bottom: 5px;
+}
+.presentation .first-flight-readout {
+  display: none;
+}
+.analysis-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 8px;
+}
+.experiment-stale {
+  border-left: 2px solid #d7966f;
+  padding-left: 8px;
+}
+.stage:has(.first-flight-readout) .annotation-strip {
+  bottom: 124px;
+}
+@media (max-width: 800px) {
+  .first-flight-readout {
+    font-size: 0.66rem;
+    padding: 4px 8px;
+  }
+  .studio-page:not(.presentation)
+    .stage:has(.first-flight-readout)
+    .stage-bottom {
+    bottom: 45px;
+    height: 46px;
+  }
+  .studio-page:not(.presentation)
+    .stage:has(.first-flight-readout)
+    .canvas-wrap {
+    bottom: 91px;
+  }
+  .stage:has(.first-flight-readout) .stage-hint {
+    display: none;
+  }
+  .analysis-mode .studio-shell {
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .analysis-mode .studio-panel {
+    display: none;
+  }
+  .stage:has(.first-flight-readout) .annotation-strip {
+    bottom: 98px;
+  }
+  .landscape-chart {
+    height: auto;
+    min-height: 0;
+  }
+  .landscape-chart text {
+    font-size: 17px;
+  }
+  .rebound-strategies {
+    grid-template-columns: 1fr;
+  }
+  .rebound-strategies article + article {
+    border-left: 0;
+    border-top: 1px solid #73817d7d;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journey button,
+  .studio-panel button,
+  .studio-transport button {
+    transition: none;
+  }
+}
+
+.investigation-stage-1 .guide-sliders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+}
+.investigation-stage-1 .guide-sliders .slider-control {
+  min-width: 0;
+}
+.investigation-stage-2 .guide-error-sliders {
+  margin-block: 6px;
+}
+.investigation-stage-2 .guide-error-sliders .slider-control {
+  margin-block: 8px;
+}
+@media (max-width: 800px) {
+  .first-flight-readout {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr;
+  }
+  .studio-page:not(.presentation)
+    .stage:has(.first-flight-readout)
+    .stage-bottom {
+    bottom: 60px;
+  }
+  .studio-page:not(.presentation)
+    .stage:has(.first-flight-readout)
+    .canvas-wrap {
+    bottom: 106px;
+  }
+  .stage:has(.first-flight-readout) .annotation-strip {
+    bottom: 112px;
+  }
+}
+
+.investigation-stage-2 .stage-tag {
+  padding: 4px 6px;
+  background: #171e22d9;
+  border-radius: 3px;
+}
+.rebound-mobile-summary {
+  display: none;
+}
+@media (max-width: 800px) {
+  .rebound-mobile-summary {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0;
+    font-size: 0.82rem;
+  }
+  .rebound-mobile-summary > div {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+  }
+  .rebound-mobile-summary dd {
+    margin: 0;
+    color: #92d7e4;
+    font-weight: 700;
+  }
+}

@@ -185,12 +185,25 @@ export function freeFlight(
   a: Vec = { x: 0, y: -G, z: 0 },
 ): State {
   return {
-    ...s,
-    time: s.time + t,
-    p: add(add(s.p, mul(s.v, t)), mul(a, (t * t) / 2)),
-    v: add(s.v, mul(a, t)),
+    ...advanceTranslation(s, t, a),
     q: rotate(s.q, s.w, t),
   };
+}
+function positionAfter(s: State, t: number, a: Vec): Vec {
+  return add(add(s.p, mul(s.v, t)), mul(a, (t * t) / 2));
+}
+function advanceTranslation(s: State, t: number, a: Vec): State {
+  return {
+    ...s,
+    time: s.time + t,
+    p: positionAfter(s, t, a),
+    v: add(s.v, mul(a, t)),
+  };
+}
+function peakHeight(s: State, dt: number, a: Vec, endHeight: number): number {
+  const apex = a.y < 0 ? -s.v.y / a.y : 0;
+  if (apex > 0 && apex < dt) return positionAfter(s, apex, a).y;
+  return Math.max(s.p.y, endHeight);
 }
 export type Segment = { start: State; end: number; acceleration: Vec };
 export type ReboundResult = {
@@ -220,14 +233,12 @@ export class BasketTracker {
     if (surface === "rim") this.rim = true;
     if (surface === "backboard") this.board = true;
   }
-  advance(s: State, dt: number, a: Vec) {
+  advance(s: State, dt: number, a: Vec, endHeight = positionAfter(s, dt, a).y) {
     if (this.scored || this.floor) return;
     const h = COURTS[this.league].height - WIRE,
       exit = h - R - WIRE,
       upper = h + R + WIRE;
-    const end = freeFlight(s, dt, a);
-    const apex = a.y < 0 ? Math.max(0, Math.min(dt, -s.v.y / a.y)) : 0;
-    if (Math.max(s.p.y, end.p.y, freeFlight(s, apex, a).p.y) >= upper)
+    if (!this.armed && peakHeight(s, dt, a, endHeight) >= upper)
       this.armed = true;
     const events: { t: number; level: number; down: boolean }[] = [];
     for (const level of [h, exit]) {
@@ -249,7 +260,7 @@ export class BasketTracker {
       }
     }
     for (const e of events.sort((a, b) => a.t - b.t)) {
-      const p = freeFlight(s, e.t, a).p;
+      const p = positionAfter(s, e.t, a);
       if (e.level === h) {
         this.pending =
           e.down &&
@@ -275,6 +286,25 @@ export function simulateRebounds(
   shot: Shot,
   league: League,
   settings: Partial<Options> = {},
+): ReboundResult {
+  return solveRebounds(shot, league, settings, false);
+}
+
+/** Use the same translation, spin impulses, CCD, and basket tracker as playback.
+ * After full basket exit or first floor contact, the scoring outcome is final. */
+export function classifyRebound(
+  shot: Shot,
+  league: League,
+  settings: Partial<Options> = {},
+): Outcome {
+  return solveRebounds(shot, league, settings, true).outcome;
+}
+
+function solveRebounds(
+  shot: Shot,
+  league: League,
+  settings: Partial<Options>,
+  outcomeOnly: boolean,
 ): ReboundResult {
   const o: Options = { ...DEFAULT_REBOUNDS, ...settings };
   if (
@@ -340,12 +370,19 @@ export function simulateRebounds(
     maxHeight = s.p.y;
   const advance = (dt: number, a: Vec) => {
     if (dt <= 0) return;
-    segments.push({ start: s, end: s.time + dt, acceleration: a });
-    tracker.advance(s, dt, a);
-    maxHeight = Math.max(maxHeight, s.p.y, freeFlight(s, dt, a).p.y);
-    s = freeFlight(s, dt, a);
+    // Quaternion orientation does not affect collisions for a sphere. Angular
+    // velocity still participates in every contact impulse.
+    const next = outcomeOnly
+      ? advanceTranslation(s, dt, a)
+      : freeFlight(s, dt, a);
+    tracker.advance(s, dt, a, next.p.y);
+    if (!outcomeOnly) {
+      segments.push({ start: s, end: next.time, acceleration: a });
+      maxHeight = Math.max(maxHeight, peakHeight(s, dt, a, next.p.y));
+    }
+    s = next;
   };
-  for (let tick = 0; tick < Math.ceil(o.maxTime / o.step); tick++) {
+  simulation: for (let tick = 0; tick < Math.ceil(o.maxTime / o.step); tick++) {
     const end = Math.min(o.maxTime, (tick + 1) * o.step);
     let grounded = s.p.y <= R + 3e-6 && Math.abs(s.v.y) < 0.02;
     if (grounded) {
@@ -381,28 +418,26 @@ export function simulateRebounds(
         break;
       }
       const remaining = end - s.time;
-      const surfaces: Surface[] = grounded
-        ? ["rim", "backboard"]
-        : ["rim", "backboard", "floor"];
-      const nearest = surfaces
-        .map((surface) => ({
-          surface,
-          ...contactGeometry(s.p, league, surface),
-        }))
-        .sort((a, b) => a.gap - b.gap)[0];
+      const rim = contactGeometry(s.p, league, "rim");
+      const board = contactGeometry(s.p, league, "backboard");
+      const floor = contactGeometry(s.p, league, "floor");
+      let surface: Surface = rim.gap <= board.gap ? "rim" : "backboard";
+      let nearest = surface === "rim" ? rim : board;
+      if (!grounded && floor.gap < nearest.gap) {
+        surface = "floor";
+        nearest = floor;
+      }
       if (nearest.gap <= 1e-7) {
         const vn = dot(s.v, nearest.n);
         // Geometric contact (including a grazing touch) affects scoring even
         // when no approaching normal impulse is required.
-        contacts.push({
-          surface: nearest.surface,
-          time: s.time,
-          position: s.p,
-        });
-        tracker.contact(nearest.surface);
+        if (!outcomeOnly)
+          contacts.push({ surface, time: s.time, position: s.p });
+        tracker.contact(surface);
+        if (outcomeOnly && tracker.floor) break simulation;
         if (vn < 0) {
-          s = impact(s, nearest.n, o.materials[nearest.surface], o);
-          if (nearest.surface === "floor" && Math.abs(s.v.y) < 0.02) {
+          s = impact(s, nearest.n, o.materials[surface], o);
+          if (surface === "floor" && Math.abs(s.v.y) < 0.02) {
             grounded = true;
             acceleration = zero;
             s = { ...s, p: { ...s.p, y: R + 1e-6 }, v: { ...s.v, y: 0 } };
@@ -416,18 +451,20 @@ export function simulateRebounds(
       }
       const speedBound = norm(s.v) + norm(acceleration) * remaining;
       let dt = remaining;
-      for (const surface of surfaces) {
-        if (surface === "floor") {
-          const disc = s.v.y * s.v.y + 2 * G * (s.p.y - R);
-          const t = (s.v.y + Math.sqrt(Math.max(0, disc))) / G;
-          if (t > 0) dt = Math.min(dt, t);
-        } else if (speedBound > 0)
-          dt = Math.min(
-            dt,
-            (0.9 * contactGeometry(s.p, league, surface).gap) / speedBound,
-          );
+      if (speedBound > 0) {
+        dt = Math.min(
+          dt,
+          (0.9 * rim.gap) / speedBound,
+          (0.9 * board.gap) / speedBound,
+        );
+      }
+      if (!grounded) {
+        const disc = s.v.y * s.v.y + 2 * G * floor.gap;
+        const t = (s.v.y + Math.sqrt(Math.max(0, disc))) / G;
+        if (t > 0) dt = Math.min(dt, t);
       }
       advance(dt, acceleration);
+      if (outcomeOnly && tracker.scored) break simulation;
     }
     if (limited) break;
   }
@@ -435,7 +472,11 @@ export function simulateRebounds(
   return {
     segments,
     final: s,
-    outcome: tracker.scored ? tracker.outcome : limited ? "Unresolved" : "Miss",
+    outcome: tracker.scored
+      ? tracker.outcome
+      : limited && !tracker.floor
+        ? "Unresolved"
+        : "Miss",
     scoreTime: tracker.scoreTime,
     contacts,
     settled,

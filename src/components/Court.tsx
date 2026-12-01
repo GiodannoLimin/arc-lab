@@ -1,3 +1,4 @@
+import type { EnsemblePath } from "../visualization/ensemble";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls } from "@react-three/drei";
 import { Suspense, useEffect, useMemo, useRef, type ComponentRef } from "react";
@@ -40,11 +41,14 @@ type Props = {
   highlight: number;
   animateSubset: boolean;
   showPaths: boolean;
+  lowGraphics?: boolean;
   annotations: boolean;
   animatedTrail: boolean;
   fullPath: boolean;
   comparison?: boolean;
   sequence?: ShotSequence | null;
+  ensemble?: EnsemblePath[];
+  ensembleHighlight?: number;
   onSequenceFrame?: (frame: SequenceFrame) => void;
   onEnd: () => void;
 };
@@ -322,6 +326,10 @@ function Floor({ league, full }: { league: League; full: boolean }) {
 }
 function Camera(p: Props) {
   const { camera, size } = useThree();
+  const reducedMotion = useMemo(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)"),
+    [],
+  );
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null),
     moving = useRef(true);
   const goal = useMemo(() => {
@@ -351,6 +359,13 @@ function Camera(p: Props) {
             : at(s.shot, (s.end * i) / 23),
         ),
       );
+    if (p.ensemble) {
+      for (const path of p.ensemble)
+        for (let i = 0; i < path.points.length; i += 8) {
+          const [x, y, z] = path.points[i];
+          points.push({ x, y, z });
+        }
+    }
     points.push(
       { x: -c.boardWidth / 2, y: 2.9, z: -c.boardOffset },
       { x: c.boardWidth / 2, y: 2.9 + c.boardHeight, z: -c.boardOffset },
@@ -395,6 +410,7 @@ function Camera(p: Props) {
     p.shot,
     p.simulation,
     p.sequence,
+    p.ensemble,
     p.league,
     size.width,
     size.height,
@@ -405,7 +421,7 @@ function Camera(p: Props) {
   useFrame((_, dt) => {
     if (!controls.current) return;
     const follow = p.camera === "Ball follow" && p.playing;
-    const alpha = 1 - Math.exp(-5 * dt);
+    const alpha = reducedMotion.matches ? 1 : 1 - Math.exp(-5 * dt);
     let target = new THREE.Vector3(goal.target.x, goal.target.y, goal.target.z),
       position = new THREE.Vector3(
         goal.position.x,
@@ -712,12 +728,20 @@ export default function Court(p: Props) {
       }),
     [p.shot],
   );
+  const nominalPoints = useMemo(() => {
+    if (!p.ensemble) return null;
+    const end = firstContact(p.shot, p.league).time;
+    return Array.from({ length: 97 }, (_, i): [number, number, number] => {
+      const pos = at(p.shot, (end * i) / 96);
+      return [pos.x, pos.y, pos.z];
+    });
+  }, [p.ensemble, p.shot, p.league]);
   const subset = p.previews.slice(0, p.visibleCount);
   return (
     <Canvas
-      shadows
+      shadows={!p.lowGraphics}
       camera={{ position: [10, 5, 8], fov: 38, near: 0.03, far: 3000 }}
-      dpr={[1, p.comparison ? 1.4 : 1.8]}
+      dpr={p.lowGraphics ? 1 : [1, p.comparison ? 1.4 : 1.8]}
       gl={{
         antialias: true,
         powerPreference: "high-performance",
@@ -725,12 +749,13 @@ export default function Court(p: Props) {
     >
       <color attach="background" args={["#171c20"]} />
       <fog attach="fog" args={["#171c20", 28, 100]} />
-      <ambientLight intensity={0.65} />
+      <ambientLight intensity={0.49} />
       <hemisphereLight args={["#e8f2ff", "#353c35", 1.8]} />
       <directionalLight
         position={[2, 12, 5]}
-        intensity={3}
-        castShadow
+        intensity={3.15}
+        color="#fff1dc"
+        castShadow={!p.lowGraphics}
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.00015}
         shadow-camera-left={-16}
@@ -747,11 +772,15 @@ export default function Court(p: Props) {
         ) : (
           <AnimatedBall {...p} />
         )}
-        {!p.sequence && p.showPaths && (
+        {!p.sequence && (p.showPaths || p.ensemble) && (
           <Line
-            points={physicalPoints}
+            points={nominalPoints ?? physicalPoints}
             color={
-              p.simulation.scoreTime !== null ? COLORS.success : COLORS.miss
+              p.ensemble
+                ? "#f8ebd3"
+                : p.simulation.scoreTime !== null
+                  ? COLORS.success
+                  : COLORS.miss
             }
             lineWidth={4}
             transparent
@@ -772,7 +801,26 @@ export default function Court(p: Props) {
             depthWrite={false}
           />
         )}
+        {p.ensemble?.map((path, index) => {
+          if (path.points.length < 2) return null;
+          const selected = index === p.ensembleHighlight;
+          return (
+            <Line
+              key={index}
+              points={path.points}
+              color={path.success ? COLORS.success : COLORS.miss}
+              opacity={selected ? 0.98 : 0.22}
+              lineWidth={selected ? 3.5 : 1.2}
+              dashed={!path.success}
+              dashSize={0.16}
+              gapSize={0.1}
+              transparent
+              depthWrite={false}
+            />
+          );
+        })}
         {!p.sequence &&
+          !p.ensemble &&
           p.trails &&
           subset.map((s, i) => (
             <BaselineExample

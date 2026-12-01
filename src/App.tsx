@@ -15,6 +15,16 @@ import {
   X,
 } from "lucide-react";
 import Court from "./components/Court";
+import EnsembleControls from "./components/EnsembleControls";
+import ProbabilityLandscape from "./components/ProbabilityLandscape";
+import ReboundStudy, { strategyNames } from "./components/ReboundStudy";
+import type { ReboundExperimentResult } from "./science/reboundExperiment";
+import { useExperimentJob } from "./components/useExperimentJob";
+import {
+  firstFlightMetrics,
+  trajectoryEnsemble,
+} from "./visualization/ensemble";
+import type { Landscape, LandscapeObjective } from "./science/landscape";
 import ProbabilityChart from "./components/ProbabilityChart";
 import {
   at,
@@ -74,12 +84,14 @@ function Slider({
   hint?: string;
   numeric?: boolean;
 }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const decimals = step < 0.1 ? 2 : step < 1 ? 1 : 0;
   return (
     <div className="slider-control" role="group" aria-label={label}>
       <span>
         <span>{label}</span>
         <output>
-          {value.toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0)}
+          {value.toFixed(decimals)}
           <small>{unit}</small>
         </output>
       </span>
@@ -91,8 +103,14 @@ function Slider({
             min={min}
             max={max}
             step={step}
-            value={value}
+            value={draft ?? value.toFixed(decimals)}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => setDraft(null)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
             onChange={(e) => {
+              setDraft(e.target.value);
               if (e.target.value === "") return;
               const v = e.target.valueAsNumber;
               if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v)));
@@ -135,6 +153,34 @@ export default function App() {
     [panel, setPanel] = useState("Shot"),
     [guided, setGuided] = useState(true),
     [guideStep, setGuideStep] = useState(0);
+  const [guidedEnsemble, setGuidedEnsemble] = useState(true);
+  const [advancedEnsemble, setAdvancedEnsemble] = useState(false);
+  const ensembleOn = guided ? guidedEnsemble : advancedEnsemble;
+  const setEnsembleOn = guided ? setGuidedEnsemble : setAdvancedEnsemble;
+  const [ensembleStrategy, setEnsembleStrategy] = useState<
+    "current" | "baseline" | "best"
+  >("current");
+  const [ensembleCount, setEnsembleCount] = useState(24);
+  const [lowGraphics, setLowGraphics] = useState(false);
+  const [ensembleIndex, setEnsembleIndex] = useState(-1);
+  const [analysisView, setAnalysisView] = useState<
+    "court" | "landscape" | "rebounds"
+  >("court");
+  const [landscape, setLandscape] = useState<Landscape | null>(null);
+  const [landscapeAim, setLandscapeAim] = useState(0);
+  const [landscapeObjective, setLandscapeObjective] =
+    useState<LandscapeObjective>("clean");
+  const [guidedWide, setGuidedWide] = useState(false);
+  const [landscapeIndex, setLandscapeIndex] = useState(0);
+  const landscapeJob = useExperimentJob<Landscape>();
+  const reboundJob = useExperimentJob<ReboundExperimentResult>();
+  const [reboundData, setReboundData] =
+    useState<ReboundExperimentResult | null>(null);
+  const [reboundSearch, setReboundSearch] = useState(128);
+  const [reboundValidation, setReboundValidation] = useState(512);
+  const [comparisonTarget, setComparisonTarget] = useState<
+    "original" | "clean" | "rebound"
+  >("original");
   const [errors, setErrors] = useState<Errors>({
       angle: 1.5,
       speed: 0.12,
@@ -205,6 +251,14 @@ export default function App() {
     ],
   );
   const compare = compareEnabled && result !== null && !sequenceMode;
+  const physicalComparison =
+    compare && comparisonTarget !== "original" ? reboundData : null;
+  const physicalLeft = physicalComparison?.strategies[0];
+  const physicalRight = physicalComparison?.strategies.find(
+    (s) => s.id === comparisonTarget,
+  );
+  const compareLeague =
+    physicalComparison?.config.league ?? result?.config.league ?? league;
   const baselineShot = useMemo(
     () =>
       result
@@ -229,35 +283,98 @@ export default function App() {
         : shot,
     [result, shot],
   );
+  const leftShot = physicalLeft?.shot ?? baselineShot;
+  const rightShot = physicalRight?.shot ?? bestShot;
   const baselineSim = useMemo(
     () =>
       compare
-        ? simulateRebounds(baselineShot, result!.config.league)
+        ? simulateRebounds(
+            leftShot,
+            compareLeague,
+            physicalComparison?.physicalOptions,
+          )
         : physical,
-    [compare, baselineShot, result, physical],
+    [compare, leftShot, compareLeague, physicalComparison, physical],
   );
   const bestSim = useMemo(
     () =>
-      compare ? simulateRebounds(bestShot, result!.config.league) : physical,
-    [compare, bestShot, result, physical],
+      compare
+        ? simulateRebounds(
+            rightShot,
+            compareLeague,
+            physicalComparison?.physicalOptions,
+          )
+        : physical,
+    [compare, rightShot, compareLeague, physicalComparison, physical],
   );
-  const viewShot = sequence ? sequence.intended : compare ? baselineShot : shot,
-    viewSim = compare ? baselineSim : physical,
+  const ensembleActive =
+    ensembleOn &&
+    !sequence &&
+    !compare &&
+    (guided ? guideStep === 1 : panel === "View");
+  const ensembleSaved =
+    !guided && ensembleStrategy !== "current" && result !== null;
+  const nominal = ensembleSaved
+    ? ensembleStrategy === "best"
+      ? bestShot
+      : baselineShot
+    : shot;
+  const ensembleLeague = ensembleSaved ? result.config.league : league;
+  const ensembleErrors = ensembleSaved ? result.config.errors : errors;
+  const ensembleSeed =
+    ((ensembleSaved ? result.config.seed : seed) ^ 0xb12f47c3) >>> 0;
+  const ensemble = useMemo(
+    () =>
+      ensembleActive
+        ? trajectoryEnsemble(
+            nominal,
+            ensembleErrors,
+            ensembleLeague,
+            ensembleSeed,
+            ensembleCount,
+          )
+        : undefined,
+    [
+      ensembleActive,
+      nominal,
+      ensembleErrors,
+      ensembleLeague,
+      ensembleSeed,
+      ensembleCount,
+    ],
+  );
+  const ensembleSimulation = useMemo(
+    () =>
+      ensembleActive && ensembleSaved
+        ? simulateRebounds(nominal, ensembleLeague)
+        : physical,
+    [ensembleActive, ensembleSaved, nominal, ensembleLeague, physical],
+  );
+  const viewShot = sequence
+      ? sequence.intended
+      : compare
+        ? leftShot
+        : ensembleActive
+          ? nominal
+          : shot,
+    viewSim = compare ? baselineSim : ensembleSimulation,
     viewLeague = sequence
       ? sequence.league
       : compare
-        ? result!.config.league
-        : league;
+        ? compareLeague
+        : ensembleActive
+          ? ensembleLeague
+          : league;
   const duration = sequence
     ? sequence.duration
     : compare
       ? Math.max(baselineSim.final.time, bestSim.final.time)
       : animateSubset && trails
         ? Math.max(40, physical.final.time)
-        : physical.final.time;
+        : viewSim.final.time;
   useEffect(() => {
     clock.reset(performance.now());
-  }, [clock, playId, physical]);
+  }, [clock, playId, viewSim]);
   useEffect(() => {
     clock.reset(performance.now());
     setSequenceStatus(null);
@@ -314,6 +431,9 @@ export default function App() {
     }
   };
   const startSequence = () => {
+    landscapeJob.cancel();
+    reboundJob.cancel();
+    setAnalysisView("court");
     setPanel("Sequence");
     setGuideStep(2);
     if (!result) {
@@ -335,6 +455,7 @@ export default function App() {
     highlight,
     animateSubset,
     showPaths,
+    lowGraphics,
     annotations,
     animatedTrail,
     fullPath,
@@ -356,6 +477,15 @@ export default function App() {
       integration.y - exact.y,
       integration.z - exact.z,
     );
+  const firstFlight = useMemo(
+    () =>
+      firstFlightMetrics(
+        viewShot,
+        viewLeague,
+        viewSim.contacts[0]?.time ?? viewSim.final.time,
+      ),
+    [viewShot, viewLeague, viewSim],
+  );
   const targetSpeed = canTargetForward(shot.angle)
     ? requiredSpeed(
         shot.distance,
@@ -377,6 +507,89 @@ export default function App() {
         (key) =>
           result.config.shot[key as keyof Shot] !== shot[key as keyof Shot],
       ));
+  function runLandscape() {
+    if (!result) return;
+    landscapeJob.run(
+      new Worker(new URL("./science/landscape.worker.ts", import.meta.url), {
+        type: "module",
+      }),
+      {
+        result,
+        aim: landscapeAim,
+        objective: landscapeObjective,
+        angularVelocity: replayAngularVelocity,
+        reboundBest: reboundData?.strategies.find(
+          (strategy) => strategy.id === "rebound",
+        )?.shot,
+      },
+      (map) => {
+        setLandscape(map);
+        setLandscapeIndex(
+          map.cells.reduce(
+            (best, cell, i) => (cell.p > map.cells[best].p ? i : best),
+            0,
+          ),
+        );
+      },
+    );
+  }
+  function runReboundStudy() {
+    if (!result) return;
+    reboundJob.run(
+      new Worker(
+        new URL("./science/reboundExperiment.worker.ts", import.meta.url),
+        { type: "module" },
+      ),
+      {
+        clean: result,
+        searchSamples: reboundSearch,
+        validationSamples: reboundValidation,
+        angularVelocity: replayAngularVelocity,
+      },
+      setReboundData,
+    );
+  }
+  const landscapeSpinStale =
+    landscape?.objective === "rebounds" &&
+    (["x", "y", "z"] as const).some(
+      (axis) => landscape.angularVelocity[axis] !== replayAngularVelocity[axis],
+    );
+  const reboundBest = reboundData?.strategies.find(
+    (item) => item.id === "rebound",
+  );
+  const reboundBestSameSpin =
+    !!reboundData &&
+    !!landscape &&
+    (["x", "y", "z"] as const).every(
+      (axis) =>
+        landscape.angularVelocity[axis] === reboundData.angularVelocity[axis],
+    );
+  const reboundStale =
+    !!reboundData &&
+    (!!stale ||
+      reboundData.searchSamples !== reboundSearch ||
+      reboundData.validationSamples !== reboundValidation ||
+      (["x", "y", "z"] as const).some(
+        (axis) =>
+          reboundData.angularVelocity[axis] !== replayAngularVelocity[axis],
+      ));
+  function openReboundStudy() {
+    landscapeJob.cancel();
+    setPlaying(false);
+    setAnalysisView("rebounds");
+  }
+  function compareClean() {
+    setComparisonTarget("original");
+    setSequenceMode(false);
+    setCompareEnabled(!compare || comparisonTarget !== "original");
+    setAnalysisView("court");
+    setPlaying(false);
+  }
+  function openLandscape() {
+    reboundJob.cancel();
+    setPlaying(false);
+    setAnalysisView("landscape");
+  }
   const change = (key: keyof Shot, value: number) => {
     setPlaying(false);
     setShot((s) => ({ ...s, [key]: value }));
@@ -392,8 +605,15 @@ export default function App() {
     );
     worker.current = w;
     w.onmessage = (e) => {
+      if (worker.current !== w) return;
       if (e.data.type === "progress") setProgress(e.data.done / e.data.total);
       if (e.data.type === "result") {
+        landscapeJob.cancel();
+        reboundJob.cancel();
+        setReboundData(null);
+        setComparisonTarget("original");
+        setLandscape(null);
+        setLandscapeAim(0);
         setResult(e.data.result);
         setProgress(null);
         setTrails(false);
@@ -406,26 +626,39 @@ export default function App() {
           replay();
         }
         w.terminate();
+        worker.current = null;
       }
       if (e.data.type === "error") {
         pendingSequence.current = false;
         setError(e.data.message);
         setProgress(null);
         w.terminate();
+        worker.current = null;
       }
     };
     w.onerror = (e) => {
+      if (worker.current !== w) return;
       pendingSequence.current = false;
       setError(e.message);
       setProgress(null);
       w.terminate();
+      worker.current = null;
     };
     w.postMessage({ shot, league, errors, samples, seed });
   }
   function exportData() {
     if (!result) return;
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify(result, null, 2)], { type: "application/json" }),
+      new Blob(
+        [
+          JSON.stringify(
+            { ...result, landscape, reboundExperiment: reboundData },
+            null,
+            2,
+          ),
+        ],
+        { type: "application/json" },
+      ),
     );
     const a = document.createElement("a");
     a.href = url;
@@ -892,7 +1125,9 @@ export default function App() {
             onChange={(e) => {
               setSequenceMode(false);
               setPlaying(false);
+              setComparisonTarget("original");
               setCompareEnabled(e.target.checked);
+              setAnalysisView("court");
             }}
           />
           Compare strategies {result ? "" : "(run experiment first)"}
@@ -909,6 +1144,14 @@ export default function App() {
             }}
           />
           Animate examples with rebounds (max 4)
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={lowGraphics}
+            onChange={(e) => setLowGraphics(e.target.checked)}
+          />
+          Reduce graphics load
         </label>
         <label>
           Example path limit
@@ -1110,6 +1353,7 @@ export default function App() {
                     aim: 0,
                   });
                   if (result) setLeague(result.config.league);
+                  setAnalysisView("court");
                   setPlaying(false);
                 }}
               >
@@ -1150,6 +1394,7 @@ export default function App() {
                       aim: result.best.aim,
                     });
                     setLeague(result.config.league);
+                    setAnalysisView("court");
                     setPlaying(false);
                   }
                 }}
@@ -1268,40 +1513,102 @@ export default function App() {
       </details>
     </>
   );
+  function enterUncertainty() {
+    setGuideStep(1);
+    setAnalysisView("court");
+    setSequenceMode(false);
+    setCompareEnabled(false);
+    setPlaying(false);
+    setEnsembleStrategy("current");
+  }
+  const outsideBasketballRange =
+    shot.angle < 20 || shot.angle > 75 || shot.speed < 4 || shot.speed > 18;
+  const expandedRelease = guidedWide || outsideBasketballRange;
+  useEffect(() => {
+    if (outsideBasketballRange) setGuidedWide(true);
+  }, [outsideBasketballRange]);
+  const ensembleTools = (
+    <>
+      <label className="ensemble-toggle">
+        <input
+          type="checkbox"
+          checked={ensembleOn}
+          onChange={(e) => {
+            setEnsembleOn(e.target.checked);
+            setPlaying(false);
+          }}
+        />{" "}
+        Show trajectory ensemble
+      </label>
+      {!guided && ensembleOn && (
+        <label className="ensemble-source">
+          Intended release{" "}
+          <select
+            value={ensembleStrategy}
+            onChange={(e) => {
+              setEnsembleStrategy(e.target.value as typeof ensembleStrategy);
+              setPlaying(false);
+            }}
+          >
+            <option value="current">Current shot</option>
+            {result && <option value="baseline">Saved minimum speed</option>}
+            {result && <option value="best">Saved clean-shot strategy</option>}
+          </select>
+        </label>
+      )}
+      {ensemble && (
+        <EnsembleControls
+          paths={ensemble}
+          league={ensembleLeague}
+          seed={ensembleSeed}
+          count={ensembleCount}
+          selectCount={(n) => {
+            setEnsembleCount(n);
+            setEnsembleIndex(-1);
+          }}
+          selected={ensembleIndex}
+          selectPath={setEnsembleIndex}
+        />
+      )}
+      {ensembleOn && (sequence || compare) && (
+        <button
+          className="outline-button"
+          onClick={() => {
+            setSequenceMode(false);
+            setCompareEnabled(false);
+            setPlaying(false);
+            setAnalysisView("court");
+          }}
+        >
+          Return to ensemble
+        </button>
+      )}
+    </>
+  );
   const guidedPanel = (
     <div className="guide-card">
-      <div className="guide-step">EXPERIMENT / 0{guideStep + 1}</div>
+      <div className="guide-step">
+        {
+          ["Projectile motion", "Release uncertainty", "Strategy comparison"][
+            guideStep
+          ]
+        }
+      </div>
       {guideStep === 0 && (
         <>
           <h2>
-            Start with
-            <br /> <em>a single shot.</em>
+            Follow the <em>flight.</em>
           </h2>
           <p>
-            Press play. Watch how angle and speed shape the flight. No shooting
-            errors yet.
+            Choose a release, then press Play shot below the court. Flight
+            metrics end at first contact.
           </p>
-          <button
-            className="watch-shot"
-            onClick={() => {
-              if (sequence || compare) {
-                setSequenceMode(false);
-                setCompareEnabled(false);
-                replay();
-              } else playPause();
-            }}
-          >
-            <Play size={16} fill="currentColor" />
-            {playing ? "Pause the shot" : "Watch this shot"}
-            <span>{rate}× playback</span>
-          </button>
           <div className="guide-sliders">
             <Slider
               label="Launch angle"
               value={shot.angle}
-              min={0}
-              max={360}
-              numeric
+              min={expandedRelease ? 0 : 20}
+              max={expandedRelease ? 360 : 75}
               step={0.1}
               unit="°"
               onChange={(v) => change("angle", v)}
@@ -1309,16 +1616,49 @@ export default function App() {
             <Slider
               label="Launch speed"
               value={shot.speed}
-              min={0}
-              max={MAX_LAUNCH_SPEED}
-              numeric
+              min={expandedRelease ? 0 : 4}
+              max={expandedRelease ? MAX_LAUNCH_SPEED : 18}
               step={0.01}
               unit=" m/s"
               onChange={(v) => change("speed", v)}
             />
+            <Slider
+              label="Release height"
+              value={shot.height}
+              min={1}
+              max={2.8}
+              step={0.01}
+              unit=" m"
+              onChange={(v) => change("height", v)}
+            />
+            <Slider
+              label="Distance from hoop"
+              value={shot.distance}
+              min={3}
+              max={10}
+              step={0.01}
+              unit=" m"
+              onChange={(v) => change("distance", v)}
+            />
           </div>
+          {expandedRelease && (
+            <button
+              className="text-link"
+              onClick={() => {
+                setGuidedWide(false);
+                if (outsideBasketballRange)
+                  setShot((s) => ({
+                    ...s,
+                    angle: initialShot.angle,
+                    speed: initialShot.speed,
+                  }));
+                setPlaying(false);
+              }}
+            >
+              Use basketball range
+            </button>
+          )}
           <div className="guide-tip">
-            <span>TRY THIS</span>
             <p>
               Change the angle, then let the model calculate a speed aimed at
               the hoop center.
@@ -1328,7 +1668,10 @@ export default function App() {
                 change("speed", targetSpeed);
                 setShot((s) => ({ ...s, aim: 0 }));
               }}
-              disabled={!canAim}
+              disabled={
+                !canAim ||
+                (!expandedRelease && (targetSpeed > 18 || targetSpeed < 4))
+              }
             >
               Aim at the hoop <ArrowRight size={13} />
             </button>
@@ -1338,12 +1681,10 @@ export default function App() {
       {guideStep === 1 && (
         <>
           <h2>
-            Real releases
-            <br /> <em>aren’t identical.</em>
+            One intention, <em>many releases.</em>
           </h2>
           <p>
-            Add variation to angle, speed, and aim. The experiment tests which
-            intended shot is most reliable under these assumptions.
+            Watch the same intended shot fan out as angle, speed, and aim vary.
           </p>
           <div className="assumption-tag">
             ILLUSTRATIVE ERRORS / NOT PLAYER DATA
@@ -1381,15 +1722,35 @@ export default function App() {
             Each value is a standard deviation: a larger value means a less
             consistent release. Defaults use normal distributions.
           </p>
-          <button
-            className="text-link"
-            onClick={() => {
-              setGuided(false);
-              setPanel("Errors");
-            }}
-          >
-            Seed, sample size & correlation <ArrowRight size={12} />
-          </button>
+          <details className="crossing-detail">
+            <summary>Ensemble display and crossing plot</summary>
+            <div className="ensemble-panel">{ensembleTools}</div>
+          </details>
+          <details className="crossing-detail">
+            <summary>Correlation, seed and trial budget</summary>
+            <Slider
+              label="Angle–speed correlation ρ"
+              value={errors.correlation}
+              min={-0.9}
+              max={0.9}
+              step={0.05}
+              unit=""
+              onChange={(v) => setErrors((e) => ({ ...e, correlation: v }))}
+            />
+            <p>
+              A positive correlation pairs higher releases with higher speeds.
+              Aiming error is sampled independently.
+            </p>
+            <button
+              className="text-link"
+              onClick={() => {
+                setGuided(false);
+                setPanel("Errors");
+              }}
+            >
+              Seed and trial budget <ArrowRight size={12} />
+            </button>
+          </details>
         </>
       )}
       {guideStep === 2 && !result && (
@@ -1421,12 +1782,11 @@ export default function App() {
       {guideStep === 2 && result && (
         <>
           <h2>
-            The result.
-            <br /> <em>With room for doubt.</em>
+            Compare <em>the strategies.</em>
           </h2>
           <p className="guide-result-caption">
             Clean-shot probability · {result.config.samples.toLocaleString()}{" "}
-            held-out trials per strategy.
+            held-out trials per strategy · seed {result.config.seed}.
           </p>
           <div className="guide-results">
             {[
@@ -1446,7 +1806,12 @@ export default function App() {
             ))}
           </div>
           <div className="guide-finding">
-            <span>WHAT THE DATA SAYS</span>
+            <span>HELD-OUT COMPARISON</span>
+            <small className="parameter-difference">
+              Best − minimum:{" "}
+              {(result.best.angle - result.baseline.angle).toFixed(1)}° ·{" "}
+              {(result.best.speed - result.baseline.speed).toFixed(2)} m/s
+            </small>
             <p>
               {result.difference.lo > 0
                 ? `The best-found strategy scored ${(100 * result.difference.value).toFixed(1)} percentage points more often in held-out validation.`
@@ -1455,16 +1820,17 @@ export default function App() {
                   : "This experiment does not resolve a clear probability difference at the approximate 95% paired interval."}
             </p>
           </div>
-          <button
-            className="compare-action"
-            onClick={() => {
-              setSequenceMode(false);
-              setCompareEnabled(!compareEnabled);
-              setPlaying(false);
-            }}
-          >
-            {compare ? "Return to one view" : "Compare the shots in 3D"}
+          <button className="compare-action" onClick={compareClean}>
+            {compare && comparisonTarget === "original"
+              ? "Return to one view"
+              : "Compare the clean-shot strategies in 3D"}
             <ArrowRight size={14} />
+          </button>
+          <button className="text-link" onClick={openLandscape}>
+            Explore probability landscape <ArrowRight size={12} />
+          </button>
+          <button className="text-link" onClick={openReboundStudy}>
+            Rebound scoring experiment <ArrowRight size={12} />
           </button>
           <button
             className="text-link"
@@ -1492,7 +1858,7 @@ export default function App() {
   );
   return (
     <div
-      className={`app ${tab === "The physics" ? "science-page" : "studio-page"} ${format !== "off" ? `presentation ${format}` : ""} ${compare ? "compare-layout" : ""}`}
+      className={`app ${tab === "The physics" ? "science-page" : "studio-page"} ${format !== "off" ? `presentation ${format}` : ""} ${compare ? "compare-layout" : ""} ${analysisView !== "court" && result && format === "off" && tab === "Simulator" ? "analysis-mode" : ""}`}
     >
       <header>
         <a className="brand" href="#">
@@ -1509,6 +1875,8 @@ export default function App() {
               key={t}
               className={tab === t ? "active" : ""}
               onClick={() => {
+                landscapeJob.cancel();
+                reboundJob.cancel();
                 setTab(t);
                 setPlaying(false);
               }}
@@ -1622,7 +1990,11 @@ export default function App() {
           </div>
           <button
             className={"outline-button " + (format !== "off" ? "selected" : "")}
-            onClick={() => setFormat(format === "off" ? "portrait" : "off")}
+            onClick={() => {
+              landscapeJob.cancel();
+              reboundJob.cancel();
+              setFormat(format === "off" ? "portrait" : "off");
+            }}
           >
             <Expand size={15} />
             {format !== "off" ? "Exit presentation" : "Presentation mode"}
@@ -1636,9 +2008,13 @@ export default function App() {
                   key={name}
                   aria-current={guideStep === i ? "step" : undefined}
                   onClick={() => {
+                    landscapeJob.cancel();
+                    reboundJob.cancel();
                     setGuided(true);
                     setGuideStep(i);
-                    if (i === 0) {
+                    setAnalysisView("court");
+                    if (i < 2) {
+                      setEnsembleStrategy("current");
                       setSequenceMode(false);
                       setCompareEnabled(false);
                       setPlaying(false);
@@ -1681,6 +2057,7 @@ export default function App() {
               validationError={validationError}
               onBack={() => setTab("Simulator")}
               onTryIdeal={() => {
+                setAnalysisView("court");
                 setShot({ ...shot, ...ideal, aim: 0 });
                 setPlaying(false);
                 setTab("Simulator");
@@ -1690,294 +2067,442 @@ export default function App() {
             />
           </Suspense>
         ) : (
-          <div className="studio-shell">
+          <div className={`studio-shell investigation-stage-${guideStep + 1}`}>
             <div className="scene-column">
-              <div className="workspace">
-                <section className="stage">
-                  <div className="stage-top">
-                    <div className="stage-tag">
-                      <span className="live-dot" />{" "}
-                      {sequence ? "SHOT SEQUENCE" : "LIVE SIMULATION"}{" "}
-                      {!sequence && <span className="tag-divider">/</span>}
-                      {!sequence && (
-                        <span>
-                          {compare
-                            ? "MINIMUM SPEED"
-                            : camera === "Full court"
-                              ? "FULL COURT"
-                              : "SHOT STUDIO"}
-                        </span>
-                      )}
-                    </div>
-                    <div className="outcome-badge">
-                      {sequence
-                        ? sequenceStatus?.done
-                          ? "Sequence complete"
-                          : sequenceStatus &&
-                              (sequence.rebounds
-                                ? sequenceStatus.physicalDecided
-                                : sequenceStatus.decided)
-                            ? sequence.rebounds
-                              ? sequence.shots[sequenceStatus.index].physical!
-                                  .outcome
-                              : sequence.shots[sequenceStatus.index].success
-                                ? "Clean swish"
-                                : `Miss · ${sequence.shots[sequenceStatus.index].contact}`
-                            : `Shot ${(sequenceStatus?.index ?? 0) + 1} / ${sequence.shots.length}`
-                        : viewSim.outcome}
-                    </div>
-                  </div>
-                  <div className="canvas-wrap">
-                    <Court
-                      {...visualProps}
-                      shot={viewShot}
-                      simulation={viewSim}
-                      league={viewLeague}
-                      comparison={compare}
-                      onSequenceFrame={setSequenceStatus}
-                      previews={
-                        !compare &&
-                        result &&
-                        result.config.league === league &&
-                        result.config.shot.distance === shot.distance &&
-                        result.config.shot.bearing === shot.bearing &&
-                        result.config.shot.height === shot.height
-                          ? result.previews
-                          : []
-                      }
-                      onEnd={() => setPlaying(false)}
-                    />
-                  </div>
-                  <div className="camera-controls">
-                    {[
-                      "Shot view",
-                      "Side",
-                      "Overhead",
-                      "Ball follow",
-                      "Hoop close-up",
-                      "Full court",
-                    ].map((c) => (
-                      <button
-                        key={c}
-                        onClick={() => setCamera(c)}
-                        className={camera === c ? "active" : ""}
-                      >
-                        {c === "Shot view" && <Focus size={13} />} {c}
+              {analysisView === "landscape" && result && format === "off" ? (
+                <ProbabilityLandscape
+                  map={landscape}
+                  result={result}
+                  stale={!!stale || !!landscapeSpinStale}
+                  objective={landscapeObjective}
+                  selectObjective={setLandscapeObjective}
+                  reboundBest={reboundBest?.shot}
+                  reboundBestSameSpin={reboundBestSameSpin}
+                  aim={landscapeAim}
+                  selectAim={setLandscapeAim}
+                  run={runLandscape}
+                  cancel={landscapeJob.cancel}
+                  progress={landscapeJob.progress}
+                  error={landscapeJob.error}
+                  index={landscapeIndex}
+                  selectIndex={setLandscapeIndex}
+                  close={() => {
+                    landscapeJob.cancel();
+                    setAnalysisView("court");
+                  }}
+                  load={(cell) => {
+                    setShot({
+                      ...result.config.shot,
+                      angle: cell.angle,
+                      speed: cell.speed,
+                      aim: cell.aim,
+                    });
+                    setLeague(result.config.league);
+                    if (landscape?.objective === "rebounds") {
+                      const { x, y, z } = landscape.angularVelocity;
+                      const bearing = result.config.shot.bearing;
+                      const azimuth =
+                        (Math.atan2(-z, x) * 180) / Math.PI - bearing;
+                      setBackspin(
+                        Math.min(20, Math.hypot(x, y, z) / (2 * Math.PI)),
+                      );
+                      setSpinAzimuth(((azimuth + 540) % 360) - 180);
+                      setSpinTilt(
+                        (Math.atan2(y, Math.hypot(x, z)) * 180) / Math.PI,
+                      );
+                    }
+                    setPlaying(false);
+                    setSequenceMode(false);
+                    setCompareEnabled(false);
+                    setGuideStep(0);
+                    setPanel("Shot");
+                    setAnalysisView("court");
+                  }}
+                />
+              ) : analysisView === "rebounds" && result && format === "off" ? (
+                <ReboundStudy
+                  data={reboundData}
+                  spin={backspin}
+                  stale={!!stale || reboundStale}
+                  search={reboundSearch}
+                  setSearch={setReboundSearch}
+                  validation={reboundValidation}
+                  setValidation={setReboundValidation}
+                  progress={reboundJob.progress}
+                  error={reboundJob.error}
+                  run={runReboundStudy}
+                  cancel={reboundJob.cancel}
+                  close={() => {
+                    reboundJob.cancel();
+                    setAnalysisView("court");
+                  }}
+                  compare={(id) => {
+                    setComparisonTarget(id);
+                    setSequenceMode(false);
+                    setCompareEnabled(true);
+                    setPlaying(false);
+                    setAnalysisView("court");
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="workspace">
+                    <section className="stage">
+                      <div className="stage-top">
+                        <div className="stage-tag">
+                          <span className="live-dot" />{" "}
+                          {sequence
+                            ? "SHOT SEQUENCE"
+                            : ensemble
+                              ? "TRAJECTORY ENSEMBLE"
+                              : "LIVE SIMULATION"}{" "}
+                          {!sequence && !ensemble && (
+                            <span className="tag-divider">/</span>
+                          )}
+                          {!sequence && (
+                            <span>
+                              {compare
+                                ? "MINIMUM SPEED"
+                                : ensemble
+                                  ? ""
+                                  : camera === "Full court"
+                                    ? "FULL COURT"
+                                    : "SHOT STUDIO"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="outcome-badge">
+                          {sequence
+                            ? sequenceStatus?.done
+                              ? "Sequence complete"
+                              : sequenceStatus &&
+                                  (sequence.rebounds
+                                    ? sequenceStatus.physicalDecided
+                                    : sequenceStatus.decided)
+                                ? sequence.rebounds
+                                  ? sequence.shots[sequenceStatus.index]
+                                      .physical!.outcome
+                                  : sequence.shots[sequenceStatus.index].success
+                                    ? "Clean swish"
+                                    : `Miss · ${sequence.shots[sequenceStatus.index].contact}`
+                                : `Shot ${(sequenceStatus?.index ?? 0) + 1} / ${sequence.shots.length}`
+                            : ensemble
+                              ? `Nominal · ${viewSim.outcome}`
+                              : viewSim.outcome}
+                        </div>
+                      </div>
+                      <div className="canvas-wrap">
+                        <Court
+                          {...visualProps}
+                          shot={viewShot}
+                          simulation={viewSim}
+                          league={viewLeague}
+                          comparison={compare}
+                          ensemble={ensemble}
+                          ensembleHighlight={ensembleIndex}
+                          onSequenceFrame={setSequenceStatus}
+                          previews={
+                            !compare &&
+                            result &&
+                            result.config.league === league &&
+                            result.config.shot.distance === shot.distance &&
+                            result.config.shot.bearing === shot.bearing &&
+                            result.config.shot.height === shot.height
+                              ? result.previews
+                              : []
+                          }
+                          onEnd={() => setPlaying(false)}
+                        />
+                      </div>
+                      <div className="camera-controls">
+                        {[
+                          "Shot view",
+                          "Side",
+                          "Overhead",
+                          "Ball follow",
+                          "Hoop close-up",
+                          "Full court",
+                        ].map((c) => (
+                          <button
+                            key={c}
+                            onClick={() => setCamera(c)}
+                            className={camera === c ? "active" : ""}
+                          >
+                            {c === "Shot view" && <Focus size={13} />} {c}
+                          </button>
+                        ))}
+                      </div>
+                      <button className="record-launch" onClick={replay}>
+                        <RotateCcw size={13} />
+                        Replay
                       </button>
-                    ))}
-                  </div>
-                  <button className="record-launch" onClick={replay}>
-                    <RotateCcw size={13} />
-                    Replay
-                  </button>
-                  <div className="stage-hint">
-                    Drag to orbit <span>·</span> Scroll to zoom
-                  </div>
-                  {!sequence && physical.limited && (
-                    <div className="solver-notice">
-                      Solver time/iteration limit reached; settling unresolved.
-                    </div>
-                  )}
-                  {sequence ? (
-                    <div
-                      className="stage-bottom sequence-metrics"
-                      aria-label="Shot sequence counters"
-                    >
-                      <div>
-                        <span className="metric-label">
-                          RELEASED / {sequence.shots.length}
-                        </span>
-                        <strong>{sequenceStatus?.released ?? 0}</strong>
+                      <div className="stage-hint">
+                        Drag to orbit <span>·</span> Scroll to zoom
                       </div>
-                      <div>
-                        <span className="metric-label">
-                          {sequence.rebounds ? "ALL BASKETS" : "CLEAN SWISHES"}
-                        </span>
-                        <strong className="swish-count">
-                          {sequence.rebounds
-                            ? (sequenceStatus?.physicalBaskets ?? 0)
-                            : (sequenceStatus?.swishes ?? 0)}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="metric-label">MISSES</span>
-                        <strong className="miss-count">
-                          {sequence.rebounds
-                            ? (sequenceStatus?.physicalMisses ?? 0)
-                            : (sequenceStatus?.misses ?? 0)}
-                        </strong>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="stage-bottom">
-                      <div>
-                        <span className="metric-label">LAUNCH ANGLE</span>
-                        <strong>
-                          {viewShot.angle.toFixed(1)} <small>°</small>
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="metric-label">INITIAL SPEED</span>
-                        <strong>
-                          {viewShot.speed.toFixed(2)} <small>m/s</small>
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="metric-label">PHYSICAL APEX</span>
-                        <strong>
-                          {viewSim.maxHeight.toFixed(2)} <small>m</small>
-                        </strong>
-                      </div>
-                    </div>
-                  )}
-                  {sequence && (
-                    <div className="sequence-caption">
-                      <span>
-                        {sequenceStrategy === "best"
-                          ? "Best found"
-                          : "Minimum speed"}{" "}
-                        · Seed {result!.config.seed}
-                      </span>
-                      <span>
-                        {sequence.rebounds
-                          ? `${sequenceStatus?.physicalResolved ?? 0} physically resolved`
-                          : `${sequenceStatus?.completed ?? 0} clean-shot outcomes resolved`}
-                      </span>
-                      {sequence.rebounds ? (
-                        <small>
-                          Swish {sequenceStatus?.clean ?? 0} · Rim{" "}
-                          {sequenceStatus?.rim ?? 0} · Board{" "}
-                          {sequenceStatus?.board ?? 0} · Miss{" "}
-                          {sequenceStatus?.physicalMisses ?? 0} · Unresolved{" "}
-                          {sequenceStatus?.unresolved ?? 0}. Full probability
-                          below remains swish-only.
-                        </small>
-                      ) : (
-                        <small>
-                          Original swish-only baseline · balls end at first
-                          contact
-                        </small>
+                      {!sequence && viewSim.limited && (
+                        <div className="solver-notice">
+                          Solver time/iteration limit reached; settling
+                          unresolved.
+                        </div>
                       )}
-                    </div>
-                  )}
-                  {annotations && (
-                    <div className="annotation-strip">
-                      <span>Distance {viewShot.distance.toFixed(2)} m</span>
-                      <span>Release {viewShot.height.toFixed(2)} m</span>
-                      <span>Rim {COURTS[viewLeague].height.toFixed(3)} m</span>
-                    </div>
-                  )}
-                  <div className="probability-readout">
-                    {viewEstimate
-                      ? `${sequence ? `Full ${viewEstimate.n.toLocaleString()}-shot estimate` : "Swish-only"}: ${percent(viewEstimate.p)} · 95% CI ${percent(viewEstimate.lo)}–${percent(viewEstimate.hi)}`
-                      : "Rebound-inclusive probability not estimated"}
-                  </div>
-                </section>
-                {compare && result && (
-                  <section className="stage comparison-stage">
-                    <div className="stage-top">
-                      <div className="stage-tag">
-                        <span className="live-dot" /> BEST FOUND · SWISH SEARCH
+                      {sequence ? (
+                        <div
+                          className="stage-bottom sequence-metrics"
+                          aria-label="Shot sequence counters"
+                        >
+                          <div>
+                            <span className="metric-label">
+                              RELEASED / {sequence.shots.length}
+                            </span>
+                            <strong>{sequenceStatus?.released ?? 0}</strong>
+                          </div>
+                          <div>
+                            <span className="metric-label">
+                              {sequence.rebounds
+                                ? "ALL BASKETS"
+                                : "CLEAN SWISHES"}
+                            </span>
+                            <strong className="swish-count">
+                              {sequence.rebounds
+                                ? (sequenceStatus?.physicalBaskets ?? 0)
+                                : (sequenceStatus?.swishes ?? 0)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="metric-label">MISSES</span>
+                            <strong className="miss-count">
+                              {sequence.rebounds
+                                ? (sequenceStatus?.physicalMisses ?? 0)
+                                : (sequenceStatus?.misses ?? 0)}
+                            </strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="stage-bottom">
+                          <div>
+                            <span className="metric-label">LAUNCH ANGLE</span>
+                            <strong>
+                              {viewShot.angle.toFixed(1)} <small>°</small>
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="metric-label">INITIAL SPEED</span>
+                            <strong>
+                              {viewShot.speed.toFixed(2)} <small>m/s</small>
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="metric-label">
+                              {compare ? "PHYSICAL APEX" : "FLIGHT APEX"}
+                            </span>
+                            <strong>
+                              {(compare
+                                ? viewSim.maxHeight
+                                : firstFlight.apex
+                              ).toFixed(2)}{" "}
+                              <small>m</small>
+                            </strong>
+                          </div>
+                        </div>
+                      )}
+                      {!sequence && !compare && (
+                        <div className="first-flight-readout">
+                          <span title="Time from release to the first physical contact">
+                            First contact{" "}
+                            <strong>{firstFlight.time.toFixed(2)} s</strong>
+                          </span>
+                          <span title="Downward angle at the rim center plane before contact">
+                            Rim-height descent{" "}
+                            <strong>
+                              {firstFlight.entry === null
+                                ? "—"
+                                : firstFlight.entry.toFixed(1) + "°"}
+                            </strong>
+                          </span>
+                          <span>
+                            Release{" "}
+                            <strong>{viewShot.height.toFixed(2)} m</strong>
+                          </span>
+                          <span>
+                            Distance{" "}
+                            <strong>{viewShot.distance.toFixed(2)} m</strong>
+                          </span>
+                        </div>
+                      )}
+                      {sequence && (
+                        <div className="sequence-caption">
+                          <span>
+                            {sequenceStrategy === "best"
+                              ? "Best found"
+                              : "Minimum speed"}{" "}
+                            · Seed {result!.config.seed}
+                          </span>
+                          <span>
+                            {sequence.rebounds
+                              ? `${sequenceStatus?.physicalResolved ?? 0} physically resolved`
+                              : `${sequenceStatus?.completed ?? 0} clean-shot outcomes resolved`}
+                          </span>
+                          {sequence.rebounds ? (
+                            <small>
+                              Swish {sequenceStatus?.clean ?? 0} · Rim{" "}
+                              {sequenceStatus?.rim ?? 0} · Board{" "}
+                              {sequenceStatus?.board ?? 0} · Miss{" "}
+                              {sequenceStatus?.physicalMisses ?? 0} · Unresolved{" "}
+                              {sequenceStatus?.unresolved ?? 0}. Full
+                              probability below remains swish-only.
+                            </small>
+                          ) : (
+                            <small>
+                              Original swish-only baseline · balls end at first
+                              contact
+                            </small>
+                          )}
+                        </div>
+                      )}
+                      {annotations && (
+                        <div className="annotation-strip">
+                          <span>Distance {viewShot.distance.toFixed(2)} m</span>
+                          <span>Release {viewShot.height.toFixed(2)} m</span>
+                          <span>
+                            Rim {COURTS[viewLeague].height.toFixed(3)} m
+                          </span>
+                        </div>
+                      )}
+                      <div className="probability-readout">
+                        {physicalLeft
+                          ? `Confirmed baskets: ${percent(physicalLeft.scoring.p)} · n = ${physicalLeft.scoring.n}${reboundStale ? " · saved settings" : ""}`
+                          : viewEstimate
+                            ? `${sequence ? `Full ${viewEstimate.n.toLocaleString()}-shot estimate` : "Swish-only"}: ${percent(viewEstimate.p)} · 95% CI ${percent(viewEstimate.lo)}–${percent(viewEstimate.hi)}`
+                            : ensemble
+                              ? `${ensemble.length} draws · cyan swish · dashed amber miss · paths end at first contact`
+                              : "Single-shot physics"}
+                        {!physicalLeft && viewEstimate && stale
+                          ? " · saved settings"
+                          : ""}
                       </div>
-                      <div className="outcome-badge">{bestSim.outcome}</div>
-                    </div>
-                    <div className="canvas-wrap">
-                      <Court
-                        {...visualProps}
-                        shot={bestShot}
-                        simulation={bestSim}
-                        league={result.config.league}
-                        comparison
-                        previews={[]}
-                        onEnd={() => {}}
-                      />
-                    </div>
-                    <div className="stage-bottom">
-                      <div>
-                        <span className="metric-label">LAUNCH ANGLE</span>
-                        <strong>
-                          {bestShot.angle.toFixed(1)} <small>°</small>
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="metric-label">INITIAL SPEED</span>
-                        <strong>
-                          {bestShot.speed.toFixed(2)} <small>m/s</small>
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="metric-label">PHYSICAL APEX</span>
-                        <strong>
-                          {bestSim.maxHeight.toFixed(2)} <small>m</small>
-                        </strong>
-                      </div>
-                    </div>
-                    {annotations && (
-                      <div className="annotation-strip">
-                        <span>Distance {bestShot.distance.toFixed(2)} m</span>
-                        <span>Release {bestShot.height.toFixed(2)} m</span>
-                        <span>
-                          Rim {COURTS[result.config.league].height.toFixed(3)} m
-                        </span>
-                      </div>
+                    </section>
+                    {compare && result && (
+                      <section className="stage comparison-stage">
+                        <div className="stage-top">
+                          <div className="stage-tag">
+                            <span className="live-dot" />{" "}
+                            {physicalRight
+                              ? strategyNames[physicalRight.id]
+                              : "BEST FOUND · SWISH SEARCH"}
+                          </div>
+                          <div className="outcome-badge">{bestSim.outcome}</div>
+                        </div>
+                        <div className="canvas-wrap">
+                          <Court
+                            {...visualProps}
+                            shot={rightShot}
+                            simulation={bestSim}
+                            league={compareLeague}
+                            comparison
+                            previews={[]}
+                            onEnd={() => {}}
+                          />
+                        </div>
+                        <div className="stage-bottom">
+                          <div>
+                            <span className="metric-label">LAUNCH ANGLE</span>
+                            <strong>
+                              {rightShot.angle.toFixed(1)} <small>°</small>
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="metric-label">INITIAL SPEED</span>
+                            <strong>
+                              {rightShot.speed.toFixed(2)} <small>m/s</small>
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="metric-label">PHYSICAL APEX</span>
+                            <strong>
+                              {bestSim.maxHeight.toFixed(2)} <small>m</small>
+                            </strong>
+                          </div>
+                        </div>
+                        {annotations && (
+                          <div className="annotation-strip">
+                            <span>
+                              Distance {rightShot.distance.toFixed(2)} m
+                            </span>
+                            <span>Release {rightShot.height.toFixed(2)} m</span>
+                            <span>
+                              Rim {COURTS[compareLeague].height.toFixed(3)} m
+                            </span>
+                          </div>
+                        )}
+                        <div className="probability-readout">
+                          {physicalRight
+                            ? `Confirmed baskets: ${percent(physicalRight.scoring.p)} · n = ${physicalRight.scoring.n}${reboundStale ? " · saved settings" : ""}`
+                            : `Swish-only: ${percent(result.best.p)} · 95% CI ${percent(result.best.lo)}–${percent(result.best.hi)}${stale ? " · saved settings" : ""}`}
+                        </div>
+                      </section>
                     )}
-                    <div className="probability-readout">
-                      Swish-only: {percent(result.best.p)} · 95% CI{" "}
-                      {percent(result.best.lo)}–{percent(result.best.hi)}
-                    </div>
-                  </section>
-                )}
-              </div>
-              <div className="studio-transport" aria-label="Animation controls">
-                <button className="transport-play" onClick={playPause}>
-                  <Play size={15} fill="currentColor" />
-                  {playing ? "Pause" : fired ? "Play / resume" : "Play shot"}
-                </button>
-                <button className="transport-replay" onClick={replay}>
-                  <RotateCcw size={14} />
-                  Replay
-                </button>
-                <label>
-                  Speed
-                  <select
-                    aria-label="Playback speed"
-                    value={rate}
-                    onChange={(e) => setRate(+e.target.value)}
+                  </div>
+                  <div
+                    className="studio-transport"
+                    aria-label="Animation controls"
                   >
-                    {[0.1, 0.25, 0.5, 1, 2].map((r) => (
-                      <option key={r} value={r}>
-                        {r}×
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Camera
-                  <select
-                    aria-label="Camera view"
-                    value={camera}
-                    onChange={(e) => setCamera(e.target.value)}
-                  >
-                    {[
-                      "Shot view",
-                      "Side",
-                      "Overhead",
-                      "Ball follow",
-                      "Hoop close-up",
-                      "Full court",
-                    ].map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-                <span className="transport-mode">
-                  {sequence
-                    ? `${sequenceCount} consecutive shots`
-                    : compare
-                      ? "Strategy comparison"
-                      : "Single shot · rebounds"}
-                </span>
-              </div>
+                    <button className="transport-play" onClick={playPause}>
+                      <Play size={15} fill="currentColor" />
+                      {playing
+                        ? "Pause"
+                        : fired
+                          ? "Play / resume"
+                          : "Play shot"}
+                    </button>
+                    <button className="transport-replay" onClick={replay}>
+                      <RotateCcw size={14} />
+                      Replay
+                    </button>
+                    <label>
+                      Speed
+                      <select
+                        aria-label="Playback speed"
+                        value={rate}
+                        onChange={(e) => setRate(+e.target.value)}
+                      >
+                        {[0.1, 0.25, 0.5, 1, 2].map((r) => (
+                          <option key={r} value={r}>
+                            {r}×
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Camera
+                      <select
+                        aria-label="Camera view"
+                        value={camera}
+                        onChange={(e) => setCamera(e.target.value)}
+                      >
+                        {[
+                          "Shot view",
+                          "Side",
+                          "Overhead",
+                          "Ball follow",
+                          "Hoop close-up",
+                          "Full court",
+                        ].map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <span className="transport-mode">
+                      {sequence
+                        ? `${sequenceCount} consecutive shots`
+                        : ensemble
+                          ? "Nominal playback · sampled paths"
+                          : compare
+                            ? "Strategy comparison"
+                            : "Single shot · rebounds"}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
             <aside className="studio-panel" aria-label="Experiment workspace">
               <div className="tools-heading">
@@ -1991,7 +2516,7 @@ export default function App() {
                   }}
                 >
                   <SlidersHorizontal size={13} />
-                  {guided ? "Advanced controls" : "Back to guide"}
+                  {guided ? "Advanced laboratory" : "Back to guide"}
                 </button>
               </div>
               {!guided && (
@@ -2115,9 +2640,7 @@ export default function App() {
                         </button>
                         <button
                           onClick={() => {
-                            setSequenceMode(false);
-                            setCompareEnabled(true);
-                            setPlaying(false);
+                            compareClean();
                           }}
                         >
                           Compare in 3D
@@ -2130,10 +2653,31 @@ export default function App() {
                         </button>
                       </div>
                     )}
+                    {result && (
+                      <div className="analysis-links">
+                        <button
+                          className="outline-button"
+                          onClick={openLandscape}
+                        >
+                          Probability landscape
+                        </button>
+                        <button
+                          className="outline-button"
+                          onClick={openReboundStudy}
+                        >
+                          Rebound experiment
+                        </button>
+                      </div>
+                    )}
                     {result && resultsPanel}
                   </>
                 )}
-                {!guided && panel === "View" && viewPanel}
+                {!guided && panel === "View" && (
+                  <>
+                    <div className="ensemble-panel">{ensembleTools}</div>
+                    {viewPanel}
+                  </>
+                )}
               </div>
               <div className="studio-panel-action">
                 {error && <p role="alert">{error}</p>}
@@ -2150,6 +2694,7 @@ export default function App() {
                       className="outline-button"
                       onClick={() => {
                         worker.current?.terminate();
+                        worker.current = null;
                         pendingSequence.current = false;
                         setProgress(null);
                       }}
@@ -2163,7 +2708,7 @@ export default function App() {
                       className="run-button"
                       onClick={() =>
                         guided && guideStep === 0
-                          ? setGuideStep(1)
+                          ? enterUncertainty()
                           : guided && guideStep === 2 && result
                             ? startSequence()
                             : run()

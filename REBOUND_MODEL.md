@@ -35,7 +35,7 @@ The impulse approach follows standard rigid-body mechanics, e.g. [Baraff's rigid
 
 A contact is processed at clearance ≤1e−7 m and separated to 2e−6 m clearance. Floor support uses a 3e−6 m neighborhood and |vy|<0.02 m/s. Positional correction introduces a small geometric/energy error (micrometer scale), so there is no claim of exact global conservation through projected contacts. Sleep explicitly removes residual kinetic energy. The fixed step, sequential impacts, and tolerances can alter highly sensitive multi-rim trajectories.
 
-A step allows 512 advancement/contact iterations; the default duration limit is 40 s. Exhaustion is disclosed as a solver limit. If scoring has not completed, the result is **Unresolved**, not an asserted miss. A basket already completed remains scored even if later settling hits a limit. These safeguards do not advance through an unresolved solid. Arbitrary initial embedding and persistent simultaneous multi-contact equilibria are not general-purpose supported use cases.
+A step allows 512 advancement/contact iterations and the default duration limit is 40 s. Exhaustion is disclosed as a solver limit. If scoring remains possible but undecided at the limit, the result is **Unresolved**. A confirmed basket or a floor-first miss remains decided even if settling later hits a limit. These safeguards stop advancement at an unresolved solid. Arbitrary initial embedding and persistent simultaneous multi-contact equilibria fall outside supported use cases.
 
 ## Basket detection and categories
 
@@ -44,14 +44,14 @@ A basket must enter from above, cross the ring center plane descending with the 
 - **Clean swish:** no prior rim or board contact.
 - **Rim-assisted:** rim contact, with no prior board contact.
 - **Backboard-assisted:** board contact, including cases with both board and rim contact. Full contact history preserves both.
-- **Miss:** simulation settles without completing a basket.
-- **Unresolved:** numerical/time limit without a completed basket.
+- **Miss:** first floor contact or settling makes a basket impossible.
+- **Unresolved:** a numerical or time limit occurs while scoring remains undecided.
 
 Floor contact before a basket invalidates later scoring (this model excludes ground-bounce trick shots). Floor contacts after full passage do not retroactively alter the basket. There is no player, foot position, clock, interference, or full basketball rules engine.
 
 ## Statistics and reproducibility
 
-The Monte Carlo experiment still evaluates **swishes only**, including its original finite-sphere/no-contact requirement. Its faint green/orange representative lines still end at first contact. Neither restitution nor backspin enters this baseline optimizer, and the UI labels that distinction. No rebound-inclusive probability or optimum has been estimated. The same rebound solver also powers the default ordered subset replay and optional animated examples. Their physical counters are separate from baseline probabilities; no rebound-inclusive optimization has been run.
+The clean-shot Monte Carlo baseline evaluates swishes using its original finite-sphere clearance requirement. Restitution and backspin play no part in this baseline optimizer. A separate [experimental rebound search and validation](REBOUND_EXPERIMENT.md) uses the same collision solver as physical playback. The score-only path keeps each scoring-relevant collision and impulse. It skips trajectory recording, orientation updates and motion after the outcome has been decided. The replay counters summarize only the displayed subset. Full probability estimates come from independent held-out trials.
 
 Run `pnpm test`, `pnpm validate`, `pnpm validate:rebounds`, and `pnpm build`. Rebound tests include frictionless elastic conservation, restitution losses, friction/angular-momentum exchange, gravity-only energy conservation, restitution-squared drop height, high-speed CCD, contact distances/normals, repeated floor bounces and settling, full-sphere scoring and all outcome categories, fixed-step refinement, frame-independent sampling, reproducibility, 3D spin stability, nonpenetration stress paths, and invalid configuration rejection. `COLLISION_VALIDATION.md` and `artifacts/rebound-validation.json` record executed checks. Tests verify this mathematical implementation, not experimental realism.
 
@@ -60,4 +60,4 @@ Try at FIBA distance 6.75 m, release height 2 m, zero aim/backspin: 52° with Ai
 
 ## Release-axis controls
 
-`releaseSpin` converts frequency in rev/s to an angular velocity vector in rad/s. Axis azimuth rotates from the local shot lateral axis toward the forward axis; tilt rotates toward world up. The zero azimuth/tilt preset matches the original backspin implementation. Surface speed ωR is shown separately from launch speed. Statistical comparisons continue to use the original zero-spin swish-only model. Synchronized strategy comparison scenes also retain zero release spin.
+`releaseSpin` converts frequency in rev/s to an angular velocity vector in rad/s. Axis azimuth rotates from the local shot lateral axis toward the forward axis and tilt rotates toward world up. The zero azimuth/tilt preset matches the original backspin implementation. Surface speed ωR is shown separately from launch speed. Clean-shot statistics depend on trajectory clearance before contact. The rebound experiment records one angular velocity vector and applies it to every release.

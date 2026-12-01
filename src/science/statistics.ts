@@ -65,9 +65,12 @@ export function normals(n: number, seed: number) {
   }
   return out;
 }
-export function wilson(hits: number, n: number): Estimate {
+export function wilson(
+  hits: number,
+  n: number,
+  z = 1.959963984540054,
+): Estimate {
   const p = hits / n,
-    z = 1.959963984540054,
     den = 1 + (z * z) / n,
     center = (p + (z * z) / (2 * n)) / den,
     half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / den;
@@ -142,7 +145,8 @@ export function experiment(
   let selected = estimate(baselineShot, c, z),
     count = 1;
   const profile: Candidate[] = [];
-  const total = 1 + 11 * 5 * 3 + 27;
+  // A unit is one pass over the configured sample.
+  const total = 1 + 11 * 5 * 3 + 27 + 12;
   for (let angle = 38; angle <= 68; angle += 3) {
     let winner: Candidate | undefined;
     for (const offset of [-0.18, -0.09, 0, 0.09, 0.18])
@@ -190,6 +194,7 @@ export function experiment(
     };
   const baseline = estimate(baselineShot, c, validation),
     best = estimate(bestShot, c, validation);
+  progress(count + 2, total);
   const successfulPreviews: Shot[] = [],
     missedPreviews: Shot[] = [];
   let sum = 0,
@@ -207,6 +212,7 @@ export function experiment(
     sum += d;
     sumSq += d * d;
   }
+  progress(count + 4, total);
   const difference = sum / c.samples,
     se = Math.sqrt(
       Math.max(
@@ -216,11 +222,13 @@ export function experiment(
     );
   const sensitivity = [0.5, 1, 1.5, 2].map((scale, j) => {
     const noise = normals(c.samples, (c.seed + 12345 + j * 777) >>> 0);
-    return {
+    const scenario = {
       scale,
       baseline: estimate(baselineShot, c, noise, scale),
       best: estimate(bestShot, c, noise, scale),
     };
+    progress(count + 6 + 2 * j, total);
+    return scenario;
   });
   return {
     config: c,

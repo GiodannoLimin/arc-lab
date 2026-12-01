@@ -2,6 +2,8 @@
 
 An interactive 3D laboratory for asking whether the minimum-speed three-point shot also maximizes clean-shot probability under illustrative release errors.
 
+The scientific upgrade adds a live trajectory ensemble, fixed-aim probability landscapes, and an experimental rebound-inclusive comparison. See [the upgrade guide](SCIENTIFIC_UPGRADE.md) for review steps and executed validation or [the rebound methodology](REBOUND_EXPERIMENT.md) for statistical and solver details.
+
 ## Run locally
 
 Requires Node.js 22.12+ (or a current supported version), pnpm, and a WebGL-capable browser.
@@ -15,7 +17,7 @@ Open the printed localhost URL. `pnpm test` runs scientific validation; `pnpm bu
 
 ## Interactive rebounds and preserved baseline
 
-Interactive shots and the default consecutive replay rebound from rim, board, and floor with friction, restitution and spin. Launch controls cover 0–360° and 0–40 m/s, with exact numeric entry. Spin supports 0–20 rev/s and an adjustable axis through the ball center. Read [REBOUND_MODEL.md](REBOUND_MODEL.md) for the current collision model, assumed parameters, scoring categories and limits. The analytical model and Monte Carlo experiments below remain the **swish-only baseline**; their probabilities do not include rebound baskets. Historical absorbing-stop descriptions below apply only to the retained baseline reference paths, not the animated ball. Run `pnpm validate:rebounds` for the executed collision report.
+Interactive shots and the default consecutive replay rebound from rim, board, and floor with friction, restitution and spin. Launch controls cover 0–360° and 0–40 m/s, with exact numeric entry. Spin supports 0–20 rev/s and an adjustable axis through the ball center. Read [REBOUND_MODEL.md](REBOUND_MODEL.md) for the current collision model, assumed parameters, scoring categories and limits. The analytical model and the original Monte Carlo experiment remain the **swish-only baseline**. The separate rebound experiment estimates confirmed baskets with the physical collision solver. Historical absorbing-stop descriptions below apply only to the retained baseline reference paths, not the animated ball. Run `pnpm validate:rebounds` for the executed collision report.
 
 ## Architecture
 
